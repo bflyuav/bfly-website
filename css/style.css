@@ -791,6 +791,18 @@ ul { list-style: none; }
 
 .footer-link:hover { opacity: 0.75; }
 
+/* Yönetim paneline giriş (/yonetim/) */
+.footer-admin-row { margin-top: var(--space-sm); }
+.footer .footer-admin {
+  width: auto;
+  height: var(--btn-height-sm);
+  padding: 0 18px;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+.footer .footer-admin:hover { color: var(--accent); }
+.footer .footer-admin:hover svg { transform: none; }
+
 .footer-bottom {
   max-width: var(--max-width);
   margin: 0 auto;

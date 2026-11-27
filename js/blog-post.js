@@ -11,12 +11,14 @@ document.addEventListener('DOMContentLoaded', () => {
       post_back_btn:  '← All Posts',
       post_not_found: 'Post not found.',
       post_not_found_desc: 'This story may have been moved or no longer exists.',
+      post_preview:   'Preview · only you can see this. Save or publish it in the admin panel.',
     },
     tr: {
       post_back:      '← Blog\'a Dön',
       post_back_btn:  '← Tüm Yazılar',
       post_not_found: 'Yazı bulunamadı.',
       post_not_found_desc: 'Bu içerik taşınmış veya kaldırılmış olabilir.',
+      post_preview:   'Önizleme · bunu sadece sen görüyorsun. Panelden kaydet ya da yayınla.',
     }
   };
 
@@ -33,11 +35,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const params = new URLSearchParams(window.location.search);
   const id = parseInt(params.get('id'), 10);
-  const NEWS = window.BFLY_NEWS || [];
-  const post = NEWS.find(n => n.id === id);
+  const E = window.BFLY_BLOG?.esc || (s => s);
+  const format = window.BFLY_BLOG?.format || (s => s.split('\n\n').map(p => `<p>${p.trim()}</p>`).join(''));
+  let post = null;
 
   const titleEl   = document.getElementById('post-title');
   const metaEl    = document.getElementById('post-meta');
+  const galleryEl = document.getElementById('post-gallery');
   const imgWrap   = document.getElementById('post-image-wrap');
   const contentEl = document.getElementById('post-content');
   const tabTitle  = document.getElementById('post-tab-title');
@@ -50,10 +54,14 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function render() {
+    post = (window.BFLY_NEWS || []).find(n => n.id === id);
+    if (!post && window.BFLY_NEWS_PENDING) return;   // panelden yazılanlar daha gelmedi: "Yükleniyor…"
     if (!post) {
       titleEl.textContent = t('post_not_found');
       metaEl.innerHTML = '';
       imgWrap.innerHTML = '';
+      imgWrap.hidden = true;
+      if (galleryEl) galleryEl.innerHTML = '';
       contentEl.innerHTML = `<p class="body-text">${t('post_not_found_desc')}</p>`;
       tabTitle.textContent = "BFL'Y — Blog";
       return;
@@ -65,19 +73,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
     titleEl.textContent = title;
     metaEl.innerHTML = `
-      <span class="article-cat">${field(post, 'category')}</span>
+      <span class="article-cat">${E(field(post, 'category'))}</span>
       <span class="meta-dot"></span>
-      <span class="article-date">${field(post, 'date')}</span>
+      <span class="article-date">${E(field(post, 'date'))}</span>
+      ${post.draft ? `<span class="post-preview-note">${t('post_preview')}</span>` : ''}
     `;
 
     imgWrap.innerHTML = post.image
-      ? `<img src="${post.image}" alt="${title}" />`
+      ? `<img src="${E(post.image)}" alt="${E(title)}" />`
       : '';
+    imgWrap.hidden = !post.image;
 
-    contentEl.innerHTML = content
-      .split('\n\n')
-      .map(p => `<p>${p.trim()}</p>`)
-      .join('');
+    contentEl.innerHTML = format(content);
+
+    if (galleryEl) {
+      galleryEl.innerHTML = (post.images || []).map(src =>
+        `<a href="${E(src)}" target="_blank" rel="noopener"><img src="${E(src)}" alt="" loading="lazy" /></a>`).join('');
+    }
 
     tabTitle.textContent = `${title} — BFL'Y`;
     ogTitle.setAttribute('content', title);
@@ -86,6 +98,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   render();
+  document.addEventListener('bfly:news', render);
 
   document.getElementById('langToggle')?.addEventListener('click', () => {
     setTimeout(render, 20);

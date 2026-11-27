@@ -7,6 +7,8 @@
    Galeri sekmesi galeri sayfasının fotoğraflarını ekler, sıralar,
    siler (site_gallery tablosu). Metinler sekmesi sitedeki yazıları
    değiştirir (site_text tablosu; sayfalar site-text.js ile uygular).
+   Blog sekmesi yazı yazar, görsel yükler, taslak tutar, yayınlar
+   (site_posts tablosu; sayfalar blog-data.js ile gösterir).
    ============================================= */
 
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/+esm';
@@ -97,7 +99,10 @@ async function showFor(session) {
   $('#who').textContent = '';
   $('#panel').hidden = true;
   $('#denied').hidden = true;
-  if (!session) return;
+  if (!session) {
+    editor = null;
+    return;
+  }
   const { data: me, error } = await supabase.from('profiles').select('full_name, role, is_active').eq('id', session.user.id).maybeSingle();
   if (error || !me || !me.is_active || me.role !== 'admin') {
     $('#denied').hidden = false;
@@ -135,6 +140,7 @@ async function load() {
     supabase.from('site_media').select('slot, content_type, updated_at'),
     supabase.from('site_gallery').select('id, path, category, caption_tr, caption_en').order('sort_order'),
     supabase.from('site_text').select('key, tr, en'),
+    loadPosts(),
   ]);
   const error = media.error || gal.error || txt.error;
   if (error) {
@@ -165,6 +171,10 @@ function render() {
   }
   if (page === 'metinler') {
     renderTexts();
+    return;
+  }
+  if (page === 'blog') {
+    renderBlog();
     return;
   }
   const list = SLOTS.filter((s) => s.page === page);
@@ -204,7 +214,9 @@ function $$tabs() {
 
 $('#tabs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-page]');
-  if (!b || (page === 'metinler' && b.dataset.page !== page && !leaveTexts())) return;
+  if (!b) return;
+  if (b.dataset.page !== page && page === 'metinler' && !leaveTexts()) return;
+  if (page === 'blog' && !leaveBlog()) return;   // Blog'a tekrar basmak: yazı listesine dön
   page = b.dataset.page;
   render();
 });
@@ -692,8 +704,368 @@ $('#groups').addEventListener('click', (e) => {
   else if (reset && confirm('Bu yazı koddaki asıl haline dönsün mü?')) saveText(reset.closest('.text-row'), true);
 });
 
+/* ---------- Blog ----------
+   Panelden yazılan blog yazıları (site_posts). Görseller seçilince "site"
+   klasörüne blog/<id>.jpg olarak yüklenir, kayıtta yazıya bağlanır.
+   Kaydetmeden çıkılırsa yeni yüklenenler silinir; kayıttan sonra yazıdan
+   çıkarılan eski görseller silinir. Önizleme kaydetmeden olur: yazının o
+   anki hali localStorage'a ('bfly_onizleme') yazılır, yazı sayfası
+   ?onizleme ile onu gösterir (sadece bu tarayıcıda). */
+
+const BLOG_CATS = { duyuru: 'Duyuru', etkinlik: 'Etkinlik', yarisma: 'Yarışma', teknik: 'Teknik' };
+const MAX_BLOG_IMAGES = 12;
+let posts = [];       // taslaklar dahil, yeniden eskiye
+let editor = null;    // açık yazı: { id, published, f, cover, images, original, uploaded, dirty, busy, saving }
+
+const today = () => new Date().toLocaleDateString('sv-SE');   // YYYY-AA-GG, yerel saat
+const dayTr = (iso) => {
+  const [y, m, d] = String(iso).split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+};
+const blogFiles = (ed) => new Set([...(ed.cover ? [ed.cover] : []), ...ed.images]);
+const removeFiles = (paths) => {
+  if (paths.length) supabase.storage.from('site').remove(paths).then(() => {}, () => {});
+};
+
+async function loadPosts() {
+  const { data, error } = await supabase.from('site_posts').select('*')
+    .order('post_date', { ascending: false }).order('id', { ascending: false });
+  if (error) {
+    toast(`Blog yazıları alınamadı: ${error.message}`, 'err');
+    return;
+  }
+  posts = data;
+}
+
+function openEditor(p) {
+  editor = {
+    id: p?.id ?? null,
+    published: Boolean(p?.published),
+    f: {
+      post_date: p?.post_date || today(),
+      category: p?.category || 'duyuru',
+      title_tr: p?.title_tr || '', title_en: p?.title_en || '',
+      excerpt_tr: p?.excerpt_tr || '', excerpt_en: p?.excerpt_en || '',
+      content_tr: p?.content_tr || '', content_en: p?.content_en || '',
+      featured: Boolean(p?.featured),
+    },
+    cover: p?.cover || null,
+    images: [...(p?.images || [])],
+    uploaded: new Set(),   // bu açılışta yüklenen, henüz kaydedilmemiş dosyalar
+    dirty: false,
+    busy: '',
+    saving: false,
+  };
+  editor.original = blogFiles(editor);
+  renderBlog();
+  window.scrollTo({ top: 0 });
+}
+
+// Yazıdan çıkmadan önce: kaydedilmemişse sor, yeni yüklenenleri sil
+function leaveBlog() {
+  if (!editor) return true;
+  if (editor.dirty && !confirm('Kaydedilmemiş blog değişiklikleri var. Yine de çıkılsın mı?')) return false;
+  const drop = [...editor.uploaded];
+  editor = null;
+  removeFiles(drop);
+  return true;
+}
+
+// Görsel yazıdan çıkarıldı: bu açılışta yüklendiyse hemen silinir, eskiyse kayıttan sonra
+function dropBlogFile(ed, path) {
+  if (!path || !ed.uploaded.has(path)) return;
+  ed.uploaded.delete(path);
+  removeFiles([path]);
+}
+
+function renderBlog() {
+  if (editor) {
+    renderEditor();
+    return;
+  }
+  const live = posts.filter((p) => p.published).length;
+  $('#summary').innerHTML = `${posts.length} yazı · ${live} yayında · ${posts.length - live} taslak · `
+    + '<a href="/blog/" target="_blank" rel="noopener">Blogu aç ↗</a>';
+  $('#groups').innerHTML = `
+    <div class="gal-bar"><button type="button" class="btn btn-primary" data-blog-new>+ Yeni yazı</button></div>
+    <p class="note">Yayınlanan yazı blogda ve ana sayfadaki haberlerde en önde görünür (tarihe göre, yeniden eskiye).
+      Taslaklar sitede görünmez. Blogdaki eski yazılar sitenin kodunda; bu listede yok, panelden değişmez.</p>
+    ${posts.length ? '' : '<div class="card gal-empty">Panelden yazılmış yazı yok. "Yeni yazı" ile başla.</div>'}
+    <div class="slots">${posts.map((p) => `
+      <div class="slot blog-row" data-id="${p.id}">
+        <div class="thumb">${p.cover ? `<img src="${esc(publicUrl(p.cover))}" alt="" loading="lazy" />` : 'Kapak yok'}</div>
+        <div>
+          <div class="slot-name">${esc(p.title_tr)}</div>
+          <div class="slot-where">${esc(dayTr(p.post_date))} · ${esc(BLOG_CATS[p.category] || p.category)}${p.title_en ? '' : ' · İngilizcesi yok'}</div>
+          <span class="chip ${p.published ? 'up' : 'empty'}">${p.published ? 'Yayında' : 'Taslak'}</span>
+          ${p.featured ? '<span class="chip">Öne çıkan</span>' : ''}
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-primary" data-blog-edit>Düzenle</button>
+          ${p.published ? `<a class="btn" href="/blog/post/?id=${p.id}" target="_blank" rel="noopener">Aç ↗</a>` : ''}
+          <button type="button" class="btn btn-danger" data-blog-del>Sil</button>
+        </div>
+      </div>`).join('')}</div>`;
+}
+
+function renderEditor() {
+  const ed = editor;
+  const f = ed.f;
+  const off = ed.busy || ed.saving ? 'disabled' : '';
+  const field = (key, label, rows, max, hint = '') => `
+    <label class="text-field"><span>${label}</span>${rows === 0
+      ? `<input type="text" data-bf="${key}" maxlength="${max}" value="${esc(f[key])}" placeholder="${hint}" />`
+      : `<textarea data-bf="${key}" rows="${rows}" maxlength="${max}" placeholder="${hint}">${esc(f[key])}</textarea>`}</label>`;
+  const cats = Object.entries(BLOG_CATS)
+    .map(([v, l]) => `<option value="${v}"${v === f.category ? ' selected' : ''}>${l}</option>`).join('');
+  $('#summary').innerHTML = `${ed.id ? 'Yazıyı düzenliyorsun' : 'Yeni yazı'} · `
+    + `${ed.published ? 'şu an sitede yayında' : 'sitede görünmüyor (taslak)'} · `
+    + '<a href="/blog/" target="_blank" rel="noopener">Blogu aç ↗</a>';
+  $('#groups').innerHTML = `
+    <div class="blog-editor">
+      <div class="gal-bar">
+        <button type="button" class="btn" data-blog-back>← Yazılar</button>
+        <span class="chip ${ed.published ? 'up' : 'empty'}">${ed.published ? 'Yayında' : 'Taslak'}</span>
+      </div>
+
+      <section class="card blog-sec">
+        <h2 class="group-title">1 · Görseller</h2>
+        <div class="blog-cover">
+          <div class="thumb">${ed.cover ? `<img src="${esc(publicUrl(ed.cover))}" alt="" />` : 'Kapak yok'}</div>
+          <div>
+            <div class="slot-name">Kapak görseli</div>
+            <div class="slot-where">Blog listesinde, ana sayfada ve yazının en üstünde görünür. Yatay fotoğraf en iyisi.</div>
+            <div class="actions start">
+              <label class="btn btn-primary"><span>${ed.busy === 'kapak' ? 'Yükleniyor…' : ed.cover ? 'Kapağı değiştir' : 'Kapak yükle'}</span>
+                <input type="file" accept="image/*" data-blog-cover aria-label="Kapak görseli seç" ${off} /></label>
+              ${ed.cover ? `<button type="button" class="btn btn-danger" data-blog-cover-del ${off}>Kaldır</button>` : ''}
+            </div>
+          </div>
+        </div>
+        <div class="slot-name blog-sub">Yazının altındaki görseller
+          <span class="slot-where">(${ed.images.length}/${MAX_BLOG_IMAGES}, isteğe bağlı; yazının sonunda sırayla görünür)</span></div>
+        <div class="blog-images">${ed.images.map((p, i) => `
+          <div class="blog-img">
+            <img src="${esc(publicUrl(p))}" alt="" loading="lazy" />
+            <button type="button" class="btn btn-danger" data-blog-img-del="${i}" aria-label="${i + 1}. görseli kaldır" ${off}>×</button>
+          </div>`).join('')}
+          ${ed.images.length < MAX_BLOG_IMAGES ? `
+          <label class="btn blog-img-add"><span>${ed.busy && ed.busy !== 'kapak' ? esc(ed.busy) : '+ Görsel ekle'}</span>
+            <input type="file" accept="image/*" multiple data-blog-images aria-label="Yazıya görsel ekle" ${off} /></label>` : ''}
+        </div>
+      </section>
+
+      <section class="card blog-sec">
+        <h2 class="group-title">2 · Yazı</h2>
+        <div class="blog-meta">
+          <label class="inline">Tarih <input type="date" data-bf="post_date" value="${esc(f.post_date)}" /></label>
+          <label class="inline">Kategori <select data-bf="category">${cats}</select></label>
+          <label class="check"><input type="checkbox" data-bf="featured" ${f.featured ? 'checked' : ''} />
+            Öne çıkan (blogun en üstünde büyük görünür)</label>
+        </div>
+        <div class="text-fields two">
+          ${field('title_tr', 'Başlık (Türkçe)', 0, 160)}
+          ${field('title_en', 'Başlık (İngilizce)', 0, 160, 'Boşsa Türkçesi görünür')}
+          ${field('excerpt_tr', 'Kısa özet (Türkçe, isteğe bağlı)', 2, 400, 'Boşsa yazının başı kullanılır')}
+          ${field('excerpt_en', 'Kısa özet (İngilizce, isteğe bağlı)', 2, 400, 'Boşsa yazının başı kullanılır')}
+          ${field('content_tr', 'Yazı (Türkçe)', 14, 20000)}
+          ${field('content_en', 'Yazı (İngilizce)', 14, 20000, 'Boşsa Türkçesi görünür')}
+        </div>
+        <p class="note">Yeni paragraf için bir satır boş bırak. Kalın yazmak için kelimeyi iki yıldız arasına al:
+          **kelime**. https:// ile başlayan bağlantılar sitede tıklanır. Site İngilizce açıldığında İngilizce kutular
+          görünür; boşsa Türkçesi.</p>
+      </section>
+
+      <div class="blog-actions">
+        <button type="button" class="btn btn-primary" data-blog-save="1" ${off}>${ed.saving ? 'Kaydediliyor…' : ed.published ? 'Güncelle' : 'Yayınla'}</button>
+        <button type="button" class="btn" data-blog-save="0" ${off}>${ed.published ? 'Yayından kaldır' : 'Taslak kaydet'}</button>
+        <button type="button" class="btn" data-blog-preview ${ed.busy ? 'disabled' : ''}>Önizle ↗</button>
+        <span class="spacer"></span>
+        ${ed.id ? `<button type="button" class="btn btn-danger" data-blog-del ${off}>Yazıyı sil</button>` : ''}
+      </div>
+    </div>`;
+}
+
+// Görsel: en uzun kenar 2000 px JPEG, blog/<id>.jpg. Yazıdan çıkıldıysa dosya silinir, null döner.
+async function uploadBlogImage(file, ed) {
+  if (!file.type.startsWith('image/') && !/\.(heic|heif)$/i.test(file.name)) throw new Error('fotoğraf değil.');
+  let img;
+  try {
+    img = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    throw new Error('açılamadı (HEIC olabilir). JPEG olarak kaydedip tekrar dene.');
+  }
+  const path = `blog/${crypto.randomUUID()}.jpg`;
+  const { error } = await supabase.storage.from('site')
+    .upload(path, await toJpeg(img, 2000, 0.85), { contentType: 'image/jpeg', cacheControl: '31536000' });
+  if (error) throw error;
+  if (editor !== ed) {
+    removeFiles([path]);
+    return null;
+  }
+  ed.uploaded.add(path);
+  return path;
+}
+
+async function setBlogCover(file) {
+  const ed = editor;
+  ed.busy = 'kapak';
+  renderBlog();
+  try {
+    const path = await uploadBlogImage(file, ed);
+    if (path) {
+      dropBlogFile(ed, ed.cover);
+      ed.cover = path;
+      ed.dirty = true;
+    }
+  } catch (err) {
+    toast(`${file.name}: ${err.message || err}`, 'err');
+  }
+  ed.busy = '';
+  if (editor === ed) renderBlog();
+}
+
+async function addBlogImages(files) {
+  const ed = editor;
+  const list = [...files].slice(0, MAX_BLOG_IMAGES - ed.images.length);
+  if (files.length > list.length) toast(`En fazla ${MAX_BLOG_IMAGES} görsel olabilir; ${files.length - list.length} tanesi eklenmedi.`, 'err');
+  for (const [i, file] of list.entries()) {
+    ed.busy = `Yükleniyor ${i + 1}/${list.length}…`;
+    if (editor === ed) renderBlog();
+    try {
+      const path = await uploadBlogImage(file, ed);
+      if (!path) return;
+      ed.images.push(path);
+      ed.dirty = true;
+    } catch (err) {
+      toast(`${file.name}: ${err.message || err}`, 'err');
+    }
+  }
+  ed.busy = '';
+  if (editor === ed) renderBlog();
+}
+
+async function saveBlog(publish) {
+  const ed = editor;
+  if (ed.busy || ed.saving) return;
+  const f = ed.f;
+  if (!f.title_tr.trim()) {
+    toast('Türkçe başlık boş olamaz.', 'err');
+    $('[data-bf="title_tr"]')?.focus();
+    return;
+  }
+  if (publish && !f.content_tr.trim()) {
+    toast('Yayınlamak için Türkçe yazı boş olamaz.', 'err');
+    $('[data-bf="content_tr"]')?.focus();
+    return;
+  }
+  const wasLive = ed.published;
+  if (!publish && wasLive && !confirm('Yazı yayından kalkacak, sitede görünmeyecek (taslak olarak durur). Devam edilsin mi?')) return;
+  ed.saving = true;
+  renderBlog();
+  const clean = (s) => s.replace(/\r/g, '');
+  const { data: id, error } = await supabase.rpc('save_site_post', {
+    p_id: ed.id, p_post_date: f.post_date || null, p_category: f.category,
+    p_title_tr: f.title_tr, p_title_en: f.title_en, p_excerpt_tr: clean(f.excerpt_tr), p_excerpt_en: clean(f.excerpt_en),
+    p_content_tr: clean(f.content_tr), p_content_en: clean(f.content_en),
+    p_cover: ed.cover, p_images: ed.images, p_featured: f.featured, p_published: publish,
+  });
+  ed.saving = false;
+  if (error) {
+    toast(error.message, 'err');
+    if (editor === ed) renderBlog();
+    return;
+  }
+  const now = blogFiles(ed);
+  removeFiles([...ed.original].filter((p) => !now.has(p)));   // yazıdan çıkarılan eski görseller
+  Object.assign(ed, { id, published: publish, original: now, uploaded: new Set(), dirty: false });
+  await loadPosts();
+  if (editor === ed) renderBlog();
+  toast(publish ? 'Yayında; blogda ve ana sayfada görünüyor.'
+    : wasLive ? 'Yayından kaldırıldı, taslak olarak duruyor.' : 'Taslak kaydedildi (sitede görünmüyor).', 'ok');
+}
+
+function previewBlog() {
+  const ed = editor;
+  if (!ed.f.title_tr.trim()) {
+    toast('Önizleme için önce Türkçe başlık yaz.', 'err');
+    return;
+  }
+  const row = { ...ed.f, id: ed.id || 0, cover: ed.cover, images: ed.images };
+  try {
+    localStorage.setItem('bfly_onizleme', JSON.stringify(row));
+  } catch {
+    toast('Önizleme açılamadı (tarayıcı depolaması kapalı).', 'err');
+    return;
+  }
+  window.open(`/blog/post/?id=${row.id}&onizleme=1`, '_blank', 'noopener');
+}
+
+async function deleteBlog(id) {
+  const p = posts.find((x) => x.id === id);
+  if (!confirm(`"${p?.title_tr || 'Bu yazı'}" silinsin mi? Sitede de kalkar, geri alınamaz.`)) return;
+  const { data: files, error } = await supabase.rpc('delete_site_post', { p_id: id });
+  if (error) {
+    toast(error.message, 'err');
+    return;
+  }
+  const drop = new Set(files || []);
+  if (editor && editor.id === id) {
+    editor.uploaded.forEach((x) => drop.add(x));
+    editor = null;
+  }
+  removeFiles([...drop]);
+  toast('Silindi.', 'ok');
+  await loadPosts();
+  renderBlog();
+}
+
+$('#groups').addEventListener('input', (e) => {
+  const el = e.target.closest('[data-bf]');
+  if (!el || !editor) return;
+  editor.f[el.dataset.bf] = el.type === 'checkbox' ? el.checked : el.value;
+  editor.dirty = true;
+});
+
+$('#groups').addEventListener('change', (e) => {
+  const el = e.target;
+  if (!editor) return;
+  if (el.matches('[data-blog-cover]') && el.files[0]) setBlogCover(el.files[0]);
+  else if (el.matches('[data-blog-images]') && el.files.length) addBlogImages(el.files);
+});
+
+$('#groups').addEventListener('click', (e) => {
+  if (page !== 'blog') return;
+  const t = e.target;
+  const row = t.closest('.blog-row');
+  if (t.closest('[data-blog-new]')) {
+    openEditor(null);
+  } else if (t.closest('[data-blog-edit]')) {
+    openEditor(posts.find((p) => p.id === Number(row.dataset.id)));
+  } else if (t.closest('[data-blog-back]')) {
+    if (leaveBlog()) renderBlog();
+  } else if (t.closest('[data-blog-cover-del]')) {
+    dropBlogFile(editor, editor.cover);
+    editor.cover = null;
+    editor.dirty = true;
+    renderBlog();
+  } else if (t.closest('[data-blog-img-del]')) {
+    const i = Number(t.closest('[data-blog-img-del]').dataset.blogImgDel);
+    dropBlogFile(editor, editor.images[i]);
+    editor.images.splice(i, 1);
+    editor.dirty = true;
+    renderBlog();
+  } else if (t.closest('[data-blog-save]')) {
+    saveBlog(t.closest('[data-blog-save]').dataset.blogSave === '1');
+  } else if (t.closest('[data-blog-preview]')) {
+    previewBlog();
+  } else if (t.closest('[data-blog-del]')) {
+    deleteBlog(row ? Number(row.dataset.id) : editor.id);
+  }
+});
+
 window.addEventListener('beforeunload', (e) => {
-  if (textRows().some(isDirty)) e.preventDefault();
+  if (textRows().some(isDirty) || editor?.dirty) e.preventDefault();
 });
 
 /* ---------- Başlangıç ---------- */

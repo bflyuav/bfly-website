@@ -35,7 +35,9 @@ document.addEventListener('DOMContentLoaded', () => {
   /* ===== NEWS DATA =====
      Tek kaynak veri artık /js/blog-data.js içinde (window.BFLY_NEWS).
      Yeni haber eklemek için o dosyayı düzenleyin. ===== */
-  const NEWS = window.BFLY_NEWS || [];
+  let NEWS = window.BFLY_NEWS || [];
+  let filter = '__all__';
+  const E = window.BFLY_BLOG?.esc || (s => s);   // panelden gelen yazılar düz metin
 
   /* ===== HELPERS ===== */
   const ArrowIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`;
@@ -44,7 +46,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!src || src.startsWith('#')) {
       return `<div style="width:100%;height:100%;background:${src || '#111'};"></div>`;
     }
-    return `<img src="${src}" alt="${alt}" loading="lazy" />`;
+    return `<img src="${E(src)}" alt="${E(alt)}" loading="lazy" />`;
   }
 
   function t(key) {
@@ -59,9 +61,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function metaHTML(item) {
     return `<div class="article-meta">
-      <span class="article-cat">${newsField(item, 'category')}</span>
+      <span class="article-cat">${E(newsField(item, 'category'))}</span>
       <span class="meta-dot"></span>
-      <span class="article-date">${newsField(item, 'date')}</span>
+      <span class="article-date">${E(newsField(item, 'date'))}</span>
     </div>`;
   }
 
@@ -70,7 +72,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const featuredRow = document.getElementById('featured-row');
     if (!items.length) { featuredRow.innerHTML = ''; return; }
 
-    const main  = [...items].reverse().find(n => n.featured) || items[0];
+    const main  = items.find(n => n.featured) || items[0];
     const sides = items.filter(n => n.id !== main.id).slice(0, 3);
 
     const mainHTML = `
@@ -81,8 +83,8 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
         <div class="featured-content">
           ${metaHTML(main)}
-          <h2 class="featured-title">${newsField(main, 'title')}</h2>
-          <p class="featured-excerpt">${newsField(main, 'excerpt')}</p>
+          <h2 class="featured-title">${E(newsField(main, 'title'))}</h2>
+          <p class="featured-excerpt">${E(newsField(main, 'excerpt'))}</p>
           <span class="read-more">${t('blog_read_more')} ${ArrowIcon}</span>
         </div>
       </article>`;
@@ -94,8 +96,8 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="side-img-wrap">${imgEl(n.image, newsField(n, 'title'))}</div>
             <div class="side-content">
               ${metaHTML(n)}
-              <h3 class="side-title">${newsField(n, 'title')}</h3>
-              ${newsField(n, 'excerpt') ? `<p class="side-excerpt">${newsField(n, 'excerpt')}</p>` : ''}
+              <h3 class="side-title">${E(newsField(n, 'title'))}</h3>
+              ${newsField(n, 'excerpt') ? `<p class="side-excerpt">${E(newsField(n, 'excerpt'))}</p>` : ''}
             </div>
           </article>`).join('')}
       </div>`;
@@ -113,14 +115,15 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="post-img-wrap">${imgEl(n.image, newsField(n, 'title'))}</div>
         <div class="post-content">
           ${metaHTML(n)}
-          <h3 class="post-title">${newsField(n, 'title')}</h3>
-          ${newsField(n, 'excerpt') ? `<p class="post-excerpt">${newsField(n, 'excerpt')}</p>` : ''}
+          <h3 class="post-title">${E(newsField(n, 'title'))}</h3>
+          ${newsField(n, 'excerpt') ? `<p class="post-excerpt">${E(newsField(n, 'excerpt'))}</p>` : ''}
           <span class="read-more" style="font-size:.62rem;">${t('blog_read_more')} ${ArrowIcon}</span>
         </div>
       </article>`).join('');
   }
 
-  function renderPage(filter) {
+  function renderPage(next) {
+    filter = next;
     const lang     = window.BFLY_CURRENT_LANG || 'en';
     const filtered = (filter === '__all__')
       ? NEWS
@@ -140,7 +143,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     noResults.style.display = 'none';
 
-    const main = [...filtered].reverse().find(n => n.featured) || filtered[0];
+    const main = filtered.find(n => n.featured) || filtered[0];
     renderFeaturedRow(filtered);
     renderGrid(filtered, main.id);
   }
@@ -158,9 +161,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
     bar.innerHTML = [
       `<button class="cat-btn active" data-filter="__all__" data-i18n="blog_all_news">${t('blog_all_news')}</button>`,
-      ...cats.map(c => `<button class="cat-btn" data-filter="${c}">${c}</button>`)
+      ...cats.map(c => `<button class="cat-btn" data-filter="${E(c)}">${E(c)}</button>`)
     ].join('');
+    const keep = bar.querySelector(`.cat-btn[data-filter="${CSS.escape(filter)}"]`);
+    if (keep) {
+      bar.querySelectorAll('.cat-btn').forEach(b => b.classList.toggle('active', b === keep));
+    } else {
+      filter = '__all__';
+    }
 
+    if (bar.dataset.ready) return;
+    bar.dataset.ready = '1';
     bar.addEventListener('click', e => {
       const btn = e.target.closest('.cat-btn');
       if (!btn) return;
@@ -210,4 +221,12 @@ document.addEventListener('DOMContentLoaded', () => {
   updateStaticText();
   buildCategories();
   renderPage('__all__');
+
+  /* Panelden yazılan yazılar geldi (blog-data.js) */
+  document.addEventListener('bfly:news', e => {
+    if (!e.detail?.changed) return;
+    NEWS = window.BFLY_NEWS || [];
+    buildCategories();
+    renderPage(filter);
+  });
 });

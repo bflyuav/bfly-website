@@ -15,8 +15,9 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // ---------- NEWS SLIDER ----------
-// Veri kaynağı artık tek: /js/blog-data.js (window.BFLY_NEWS)
-const TICKER_NEWS = window.BFLY_NEWS || [];
+// Veri kaynağı artık tek: /js/blog-data.js (window.BFLY_NEWS; panelden yazılanlar 'bfly:news' ile gelir)
+let TICKER_NEWS = window.BFLY_NEWS || [];
+const NEWS_E = window.BFLY_BLOG?.esc || (s => s);
 
 function buildNewsSlider() {
   const slides   = document.getElementById('newsSlides');
@@ -31,20 +32,21 @@ function buildNewsSlider() {
   function render() {
     const lang = window.BFLY_CURRENT_LANG || 'en';
 
+    const E = NEWS_E;
     slides.innerHTML = TICKER_NEWS.map((n, i) => `
-      <a class="news-slide${i === 0 ? ' active' : ''}" href="${n.link}" data-index="${i}">
+      <a class="news-slide${i === 0 ? ' active' : ''}" href="${E(n.link)}" data-index="${i}">
         <div class="news-slide-img">
           ${n.image
-            ? `<img src="${n.image}" alt="${n[`title_${lang}`]}" loading="lazy" />`
+            ? `<img src="${E(n.image)}" alt="${E(n[`title_${lang}`])}" loading="lazy" />`
             : `<div class="news-slide-img-placeholder">BFL'Y</div>`}
         </div>
         <div class="news-slide-content">
           <div class="news-slide-meta">
-            <span class="news-slide-cat">${n[`category_${lang}`]}</span>
-            <span class="news-slide-date">${n[`date_${lang}`]}</span>
+            <span class="news-slide-cat">${E(n[`category_${lang}`])}</span>
+            <span class="news-slide-date">${E(n[`date_${lang}`])}</span>
           </div>
-          <h3 class="news-slide-title">${n[`title_${lang}`]}</h3>
-          <p class="news-slide-excerpt">${n[`excerpt_${lang}`]}</p>
+          <h3 class="news-slide-title">${E(n[`title_${lang}`])}</h3>
+          <p class="news-slide-excerpt">${E(n[`excerpt_${lang}`])}</p>
           <span class="news-slide-cta">Read More →</span>
         </div>
       </a>`).join('');
@@ -97,6 +99,14 @@ function buildNewsSlider() {
 
   render();
   resetAuto();
+
+  document.addEventListener('bfly:news', e => {
+    if (!e.detail?.changed) return;
+    TICKER_NEWS = window.BFLY_NEWS || [];
+    current = 0;
+    render();
+    resetAuto();
+  });
 }
 
 document.addEventListener('DOMContentLoaded', buildNewsSlider);

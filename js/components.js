@@ -118,6 +118,12 @@ function injectFooter() {
       <div class="footer-right">
         <p data-i18n="footer_contact_label">Contact</p>
         <a href="mailto:bflysavasaniha@gmail.com" class="footer-link">bflysavasaniha@gmail.com</a>
+        <div class="footer-admin-row">
+          <a href="/yonetim/" class="btn btn-ghost footer-admin" rel="nofollow">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            <span data-i18n="footer_admin">Admin Panel</span>
+          </a>
+        </div>
       </div>
     </div>
     <div class="footer-bottom">
@@ -192,6 +198,7 @@ window.BFLY_TRANSLATIONS = {
     vehicle_cta:          'Full Vehicle Documentation',
     footer_school:        'Baykar Science High School · Aviation Team',
     footer_contact_label: 'Contact',
+    footer_admin:         'Admin Panel',
     news_eyebrow:         'Latest',
     news_title:           'News',
     /* vehicle page */
@@ -243,6 +250,7 @@ window.BFLY_TRANSLATIONS = {
     vehicle_cta:          'Tam Araç Dokümantasyonu',
     footer_school:        'Baykar Fen Lisesi · Havacılık Takımı',
     footer_contact_label: 'İletişim',
+    footer_admin:         'Yönetim Paneli',
     news_eyebrow:         'Son Dakika',
     news_title:           'Haberler',
     /* vehicle page */
