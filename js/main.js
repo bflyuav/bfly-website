@@ -15,7 +15,8 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // ---------- NEWS SLIDER ----------
-// Veri kaynağı artık tek: /js/blog-data.js (window.BFLY_NEWS; panelden yazılanlar 'bfly:news' ile gelir)
+// Veri kaynağı tek: /js/blog-data.js (window.BFLY_NEWS; yazıların hepsi panelden, 'bfly:news' ile gelir.
+// İlk ziyarette liste boş başlar, yazılar gelince çizilir.)
 let TICKER_NEWS = window.BFLY_NEWS || [];
 const NEWS_E = window.BFLY_BLOG?.esc || (s => s);
 
@@ -61,6 +62,7 @@ function buildNewsSlider() {
   }
 
   function goTo(index) {
+    if (!TICKER_NEWS.length) return;   // yazılar daha gelmedi
     const allSlides = slides.querySelectorAll('.news-slide');
     const allDots   = dotsWrap.querySelectorAll('.news-dot');
     allSlides[current].classList.remove('active');

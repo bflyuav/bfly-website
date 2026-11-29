@@ -293,7 +293,8 @@ document.addEventListener('click', async (e) => {
 
 /* ---------- Galeri ---------- */
 
-const publicUrl = (path) => `${BASE}/storage/v1/object/public/site/${path}`;
+// '/assets/…' = sitenin kendi dosyası (koddan taşınan eski blog yazılarının kapakları), gerisi "site" klasörü
+const publicUrl = (path) => (path.startsWith('/') ? path : `${BASE}/storage/v1/object/public/site/${path}`);
 const thumbPath = (path) => path.replace(/\.(jpg|png|webp)$/, '-k.jpg');
 const catOptions = (sel) => Object.entries(CATS)
   .map(([v, l]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${l}</option>`).join('');
@@ -705,8 +706,10 @@ $('#groups').addEventListener('click', (e) => {
 });
 
 /* ---------- Blog ----------
-   Panelden yazılan blog yazıları (site_posts). Görseller seçilince "site"
-   klasörüne blog/<id>.jpg olarak yüklenir, kayıtta yazıya bağlanır.
+   Blogun bütün yazıları (site_posts; koddan taşınan eski 4 yazı 1–4, yeniler
+   1001'den). Görseller seçilince "site" klasörüne blog/<id>.jpg olarak
+   yüklenir, kayıtta yazıya bağlanır. Eski yazıların kapağı sitenin kendi
+   dosyası (/assets/images/blog/…): gösterilir, değiştirilebilir, silinmez.
    Kaydetmeden çıkılırsa yeni yüklenenler silinir; kayıttan sonra yazıdan
    çıkarılan eski görseller silinir. Önizleme kaydetmeden olur: yazının o
    anki hali localStorage'a ('bfly_onizleme') yazılır, yazı sayfası
@@ -724,6 +727,7 @@ const dayTr = (iso) => {
 };
 const blogFiles = (ed) => new Set([...(ed.cover ? [ed.cover] : []), ...ed.images]);
 const removeFiles = (paths) => {
+  paths = paths.filter((p) => !p.startsWith('/'));   // sitedeki eski kapaklar kodda durur, silinmez
   if (paths.length) supabase.storage.from('site').remove(paths).then(() => {}, () => {});
 };
 
@@ -789,7 +793,7 @@ function renderBlog() {
   $('#groups').innerHTML = `
     <div class="gal-bar"><button type="button" class="btn btn-primary" data-blog-new>+ Yeni yazı</button></div>
     <p class="note">Yayınlanan yazı blogda ve ana sayfadaki haberlerde en önde görünür (tarihe göre, yeniden eskiye).
-      Taslaklar sitede görünmez. Blogdaki eski yazılar sitenin kodunda; bu listede yok, panelden değişmez.</p>
+      Taslaklar sitede görünmez. Blogdaki bütün yazılar burada; eskiden sitenin kodunda duran 4 yazı da.</p>
     ${posts.length ? '' : '<div class="card gal-empty">Panelden yazılmış yazı yok. "Yeni yazı" ile başla.</div>'}
     <div class="slots">${posts.map((p) => `
       <div class="slot blog-row" data-id="${p.id}">

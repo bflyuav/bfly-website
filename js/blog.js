@@ -14,6 +14,7 @@ document.addEventListener('DOMContentLoaded', () => {
       blog_featured_badge:     'Featured',
       blog_read_more:          'Read More',
       blog_no_results:         'No posts in this category yet.',
+      blog_loading:            'Loading posts…',
     },
     tr: {
       blog_publication_center: 'YAYIN MERKEZİ',
@@ -22,6 +23,7 @@ document.addEventListener('DOMContentLoaded', () => {
       blog_featured_badge:     'Öne Çıkan',
       blog_read_more:          'Devamını Oku',
       blog_no_results:         'Bu kategoride henüz haber yok.',
+      blog_loading:            'Yazılar yükleniyor…',
     }
   };
 
@@ -33,8 +35,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   /* ===== NEWS DATA =====
-     Tek kaynak veri artık /js/blog-data.js içinde (window.BFLY_NEWS).
-     Yeni haber eklemek için o dosyayı düzenleyin. ===== */
+     Tek kaynak veri /js/blog-data.js içinde (window.BFLY_NEWS).
+     Yazıların hepsi panelden gelir (bflyuav.com/yonetim/ → Blog). ===== */
   let NEWS = window.BFLY_NEWS || [];
   let filter = '__all__';
   const E = window.BFLY_BLOG?.esc || (s => s);   // panelden gelen yazılar düz metin
@@ -138,7 +140,10 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('featured-row').innerHTML = '';
       document.getElementById('posts-grid').innerHTML   = '';
       noResults.style.display = 'flex';
-      noResults.querySelector('p').textContent = t('blog_no_results');
+      // İlk ziyarette yazılar daha gelmediyse "henüz haber yok" değil "yükleniyor"
+      const loading = !NEWS.length && window.BFLY_NEWS_PENDING;
+      noResults.querySelector('.no-results-icon')?.toggleAttribute('hidden', loading);
+      noResults.querySelector('p').textContent = t(loading ? 'blog_loading' : 'blog_no_results');
       return;
     }
     noResults.style.display = 'none';
@@ -224,7 +229,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   /* Panelden yazılan yazılar geldi (blog-data.js) */
   document.addEventListener('bfly:news', e => {
-    if (!e.detail?.changed) return;
+    if (!e.detail?.changed && NEWS.length) return;   // boşsa "yükleniyor" yazısı da güncellensin
     NEWS = window.BFLY_NEWS || [];
     buildCategories();
     renderPage(filter);
