@@ -264,7 +264,7 @@ window.BFLY_TRANSLATIONS = {
     veh2_desc:            'İyileştirilmiş aerodinamik, yükseltilmiş aviyonik. Turcofighter otonom kabiliyetlerimizi daha ileriye taşıdı.',
     veh2_cta:             'Araca Bak →',
     veh3_name:            'DeliFişek',
-    veh3_desc:            'Şimdiye kadarki en gelişmiş platformumuz. SUAS 2026\'te tam otonom görev kabiliyetiyle yarışıyor.',
+    veh3_desc:            'Şimdiye kadarki en gelişmiş platformumuz. SUAS 2026\'da tam otonom görev kabiliyetiyle yarışıyor.',
     veh3_cta:             'Araca Bak →',
     veh_badge_current:    'Güncel',
   }
